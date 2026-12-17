@@ -47,8 +47,8 @@ const storeProbeAccount = "agent:user:store-check"
 
 // CheckStore proves store can keep a credential the way Login will: it saves
 // a random throwaway value under a probe account, checks it is there, and
-// deletes it. Asking alone is not enough (the Keychain answers "not found"
-// for a locked keychain, and a locked Secret Service can answer lookups).
+// deletes it. Asking alone is not enough: a locked keyring can still answer
+// lookups.
 // No real credential is touched. Login calls it before the person approves
 // anything.
 func CheckStore(ctx context.Context, store Store) error {

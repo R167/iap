@@ -274,6 +274,7 @@ Processes that share a registration take turns: each refresh holds an exclusive 
 | `the saved registration belongs to https://A, not https://B` | `--issuer` names a different issuer than the one you logged in to. The credential is not sent to B. | Drop `--issuer`, or `iap --issuer https://B login`. |
 | `no OS keyring available: secret-tool is not installed` | Linux without `secret-tool`. | Install `libsecret-tools`, or log in with `--store file` on a machine without a desktop. |
 | `the Secret Service (desktop keyring) is not reachable` | `secret-tool` is present but there is no unlocked keyring, for example over SSH with no desktop session. | Log in from a desktop session, unlock the keyring, or use `--store file`. |
+| `can't read the Keychain item ...` | macOS refused access to the stored credential: the Keychain is locked (typical over SSH) or access was denied. The login is not lost. | Unlock the Keychain and run the command again. |
 | `file store: ... looser than 600` | Someone else could read the credential file. | Run the `chmod` shown, after checking why the mode changed. |
 | `timed out waiting for the browser` | The consent page never redirected back to this computer. | Finish within 5 minutes. On a remote machine, use `iap login --headless`. |
 | `the issuer refused the code (...)` | The pasted code was wrong, already tried, older than 5 minutes, or belongs to another login. | `iap login --headless` again; paste the new code within 5 minutes. |

@@ -565,6 +565,55 @@ func TestKeychainStoreCmdKeepsSecretOffArgv(t *testing.T) {
 	}
 }
 
+// Only security's "item not found" status means there is no credential; a
+// locked Keychain or any other failure is reported as itself. security is a
+// stand-in, alone on PATH: the real Keychain is never asked.
+func TestKeychainErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	fake := func(status int, stderr string) {
+		script := fmt.Sprintf("#!/bin/sh\necho '%s' >&2\nexit %d\n", stderr, status)
+		if err := os.WriteFile(filepath.Join(dir, "security"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := KeychainStore{}
+
+	fake(44, "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.")
+	if _, err := k.Load(ctx, testAccount); !errors.Is(err, ErrNoCredential) {
+		t.Errorf("Load, not found: %v", err)
+	}
+	if ok, err := k.Exists(ctx, testAccount); ok || err != nil {
+		t.Errorf("Exists, not found: %v, %v", ok, err)
+	}
+
+	for status, msg := range map[int]string{
+		36:  "User interaction is not allowed.", // locked, with no way to ask
+		51:  "The user name or passphrase you entered is not correct.",
+		128: "User canceled the operation.",
+		1:   "unknown",
+	} {
+		fake(status, msg)
+		if _, err := k.Load(ctx, testAccount); err == nil || errors.Is(err, ErrNoCredential) || !strings.Contains(err.Error(), msg) {
+			t.Errorf("Load, exit status %d: %v", status, err)
+		}
+		if ok, err := k.Exists(ctx, testAccount); ok || err == nil || errors.Is(err, ErrNoCredential) {
+			t.Errorf("Exists, exit status %d: %v, %v", status, ok, err)
+		}
+	}
+
+	if err := os.Remove(filepath.Join(dir, "security")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Load(ctx, testAccount); err == nil || errors.Is(err, ErrNoCredential) {
+		t.Errorf("Load without security: %v", err)
+	}
+}
+
 // fakeSecretTool writes a secret-tool stand-in that keeps one item in a file,
 // or, with headless set, fails like secret-tool without a D-Bus session.
 func fakeSecretTool(t *testing.T, headless bool) (SecretServiceStore, string) {

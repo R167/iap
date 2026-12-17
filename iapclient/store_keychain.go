@@ -65,10 +65,29 @@ func (k KeychainStore) Save(ctx context.Context, account string, cred Secret) er
 	if err != nil {
 		return fmt.Errorf("security -i: %v: %s", err, clean)
 	}
-	if ok, _ := k.Exists(ctx, account); !ok {
+	if ok, err := k.Exists(ctx, account); err != nil {
+		return fmt.Errorf("security -i: %s; then %w", clean, err)
+	} else if !ok {
 		return fmt.Errorf("security -i did not store the item: %s", clean)
 	}
 	return nil
+}
+
+// errSecItemNotFoundStatus is security's exit status for "no such item":
+// errSecItemNotFound (-25300) in the 8 bits an exit status keeps.
+const errSecItemNotFoundStatus = 44
+
+// findError explains a failed find-generic-password for account:
+// ErrNoCredential only when the item is not there. Anything else (a locked
+// Keychain, access denied, no security command) says nothing about whether
+// there is a credential. stderr never holds it (-w prints to stdout).
+func (k KeychainStore) findError(account string, err error, stderr []byte) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == errSecItemNotFoundStatus {
+		return fmt.Errorf("%w: no Keychain item %s", ErrNoCredential, k.Location(account))
+	}
+	return fmt.Errorf("can't read the Keychain item %s (if the Keychain is locked, unlock it and try again): %w: %s",
+		k.Location(account), err, bytes.TrimSpace(stderr))
 }
 
 // Load reads the credential into memory with `security ... -w`.
@@ -78,19 +97,21 @@ func (k KeychainStore) Load(ctx context.Context, account string) (Secret, error)
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return Secret{}, fmt.Errorf("%w: no Keychain item %s: %v", ErrNoCredential, k.Location(account), err)
+		return Secret{}, k.findError(account, err, stderr.Bytes())
 	}
 	return NewSecret(strings.TrimRight(string(out), "\r\n")), nil
 }
 
 // Exists checks for the item without reading the credential.
 func (k KeychainStore) Exists(ctx context.Context, account string) (bool, error) {
-	err := exec.CommandContext(ctx, "security", "find-generic-password", "-s", k.service(), "-a", account).Run()
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "security", "find-generic-password", "-s", k.service(), "-a", account)
+	cmd.Stderr = &stderr
+	err := cmd.Run()
 	if err == nil {
 		return true, nil
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if err = k.findError(account, err, stderr.Bytes()); errors.Is(err, ErrNoCredential) {
 		return false, nil
 	}
 	return false, err

@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `iap curl` for a program with no registration says so, and lists the programs
   that have one, instead of refusing the URL's host. `iap expose` lists them
   too.
+- macOS: a locked Keychain, or denied access to it, is reported as that instead
+  of as a missing credential with the advice to log in again. `iap expose` now
+  retries it.
 
 ## [0.1.2] - 2026-11-14
 

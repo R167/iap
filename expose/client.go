@@ -7,6 +7,8 @@
 // host (iapclient.TokenSource), as a WebSocket carrying a yamux session; the
 // service opens one stream per visitor connection and the client pipes it to
 // the local port. Every visitor request still passes the proxy's ForwardAuth.
+// The connection is replaced before its token expires; a stream still open when
+// its connection reaches the service's age limit (15 minutes) is cut.
 // The wire protocol is in proto.go.
 //
 // Unlike iapclient, this package has dependencies outside the standard
@@ -274,7 +276,8 @@ func (c *client) run(ctx context.Context) error {
 			c.logf("%s; reconnecting", reason)
 		case <-timer.C:
 			// Make before break: the service moves the name to the new
-			// connection and lets the old one finish what it is serving.
+			// connection and lets the old one finish what it is serving, until
+			// the old one's age limit: whatever is still open then is cut.
 			s, err := c.dial(ctx, false)
 			switch {
 			case ctx.Err() != nil:

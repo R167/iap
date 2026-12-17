@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - macOS: a locked Keychain, or denied access to it, is reported as that instead
   of as a missing credential with the advice to log in again. `iap expose` now
   retries it.
+- The documentation no longer says `iap expose` renews its connection without
+  dropping requests: whatever is still open when its connection reaches 15
+  minutes is cut.
 
 ## [0.1.2] - 2026-11-14
 

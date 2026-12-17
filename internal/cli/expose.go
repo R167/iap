@@ -37,6 +37,8 @@ var exposeCmd = &cobra.Command{
 	Long: `Opens a tunnel to https://tunnel.<domain> with an agent token for that host and
 publishes 127.0.0.1:<port> at https://<name>.<domain> while it runs. Every visitor
 still passes the IAP. HTTP, streaming responses and WebSockets are forwarded.
+The connection behind them is replaced at least every 15 minutes; a transfer, stream
+or WebSocket still open when its connection reaches that age is cut.
 
 <domain> is --domain, else $IAP_EXPOSE_DOMAIN, else the one domain the issuer
 advertised at login (e.g. iap.example.com).

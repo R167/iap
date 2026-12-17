@@ -58,7 +58,7 @@ through the IAP with this registration's token.
 With -- <command>, runs the command in its own process group and exits with
 its status when it exits, releasing the name. On a terminal it gets the
 terminal (Ctrl-C reaches it directly); SIGINT, SIGTERM and SIGHUP sent to this
-process go to the whole group.`,
+process go to the whole group. Under nohup, SIGHUP stays ignored.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -195,11 +195,26 @@ func runExpose(ctx context.Context, name string, command []string) error {
 		Log:     os.Stderr,
 	}
 	if len(command) == 0 {
-		ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-		defer stop()
-		return exposeError(expose.Run(ctx, opts))
+		return exposeAlone(ctx, opts)
 	}
 	return exposeWithCommand(ctx, opts, command, os.Stderr)
+}
+
+// exposeSignals are the signals that stop expose. SIGHUP is left out when it
+// was ignored at start (nohup): registering it would undo that.
+func exposeSignals() []os.Signal {
+	sigs := []os.Signal{syscall.SIGINT, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
+}
+
+// exposeAlone runs the tunnel until it ends or a signal stops it.
+func exposeAlone(ctx context.Context, opts expose.Options) error {
+	ctx, stop := signal.NotifyContext(ctx, exposeSignals()...)
+	defer stop()
+	return exposeError(expose.Run(ctx, opts))
 }
 
 // exposeWithCommand runs command beside the tunnel. The tunnel ends when the
@@ -238,7 +253,7 @@ func exposeWithCommand(ctx context.Context, opts expose.Options, command []strin
 	}()
 
 	sigs := make(chan os.Signal, 4)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(sigs, exposeSignals()...)
 	defer signal.Stop(sigs)
 
 	tctx, cancel := context.WithCancel(ctx)

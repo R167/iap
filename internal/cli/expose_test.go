@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -142,4 +146,116 @@ func TestExposeStopsGrandchildren(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	gone(t, grandchildPid(t, f2))
+}
+
+// tokensCount fails every mint and prints a line for each, so another process
+// can see that the tunnel is still trying.
+type tokensCount struct{}
+
+func (tokensCount) Token(context.Context, string) (iapclient.Token, error) {
+	fmt.Println("mint")
+	return iapclient.Token{}, errors.New("transient")
+}
+
+// TestHelperExpose is not a test: TestExposeHangup runs it in a process of its
+// own. "alone" and "command" run expose; "child" is the command, one that
+// handles SIGHUP itself (as node does) whatever it inherited.
+func TestHelperExpose(t *testing.T) {
+	opts := testExposeOptions(nil)
+	opts.Tokens = tokensCount{}
+	switch os.Getenv("IAP_TEST_EXPOSE") {
+	case "alone":
+		if err := exposeAlone(context.Background(), opts); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "command":
+		t.Setenv("IAP_TEST_EXPOSE", "child")
+		err := exposeWithCommand(context.Background(), opts, []string{os.Args[0], "-test.run=^TestHelperExpose$"}, os.Stderr)
+		var code exitCode
+		if errors.As(err, &code) {
+			os.Exit(int(code))
+		}
+		os.Exit(0)
+	case "child":
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		fmt.Println("child ready")
+		select {
+		case <-hup:
+			os.Exit(9)
+		case <-time.After(30 * time.Second):
+			os.Exit(1)
+		}
+	default:
+		t.Skip("helper process for TestExposeHangup")
+	}
+}
+
+// A hangup stops expose, unless SIGHUP was ignored when it started (nohup).
+func TestExposeHangup(t *testing.T) {
+	for _, c := range []struct {
+		mode  string
+		nohup bool
+		exit  int // after the hangup; with nohup, after the SIGTERM that ends the test
+	}{
+		{"alone", false, 0},
+		{"alone", true, 0},
+		{"command", false, 9},
+		{"command", true, -1}, // the child dies of SIGTERM
+	} {
+		t.Run(fmt.Sprintf("%s nohup=%v", c.mode, c.nohup), func(t *testing.T) {
+			if !c.nohup && signal.Ignored(syscall.SIGHUP) {
+				t.Skip("SIGHUP is ignored in this test run")
+			}
+			script := `exec "$0" "$@"`
+			if c.nohup {
+				script = `trap '' HUP; ` + script
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script, os.Args[0], "-test.run=^TestHelperExpose$")
+			cmd.Env = append(os.Environ(), "IAP_TEST_EXPOSE="+c.mode)
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			lines := bufio.NewScanner(out)
+			// Signals are registered before the first mint, which alone is
+			// printed by this process; the command must be ready too.
+			minted, ready := false, c.mode == "alone"
+			for !(minted && ready) && lines.Scan() {
+				minted = minted || lines.Text() == "mint"
+				ready = ready || lines.Text() == "child ready"
+			}
+			if !minted || !ready {
+				t.Fatalf("did not start: %v", cmd.Wait())
+			}
+			if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+				t.Fatal(err)
+			}
+			if c.nohup {
+				// Still trying, many attempts later (10-20 ms apart).
+				for i := range 25 {
+					if !lines.Scan() {
+						t.Fatalf("ended %d attempts after the hangup: %v", i, cmd.Wait())
+					}
+				}
+				_ = cmd.Process.Signal(syscall.SIGTERM)
+			}
+			for lines.Scan() {
+			}
+			_ = cmd.Wait()
+			want := c.exit
+			if want == -1 {
+				want = 255 // exitCode(-1), as a shell sees it
+			}
+			if got := cmd.ProcessState.ExitCode(); got != want {
+				t.Errorf("exit status %d, want %d", got, want)
+			}
+		})
+	}
 }

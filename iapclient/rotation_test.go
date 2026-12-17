@@ -205,6 +205,107 @@ func TestRotationConcurrentClients(t *testing.T) {
 	}
 }
 
+// eachProgram runs step for all programs at once, each holding its own
+// registration lock, and waits for them.
+func eachProgram(t *testing.T, dir string, store Store, programs []string, name string, step func(*Client, string) error) {
+	t.Helper()
+	var wg sync.WaitGroup
+	for _, p := range programs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := New(Config{Issuer: testIssuer, Dir: dir, Store: store, Program: p})
+			if err != nil {
+				t.Errorf("%s: %s: %v", name, p, err)
+				return
+			}
+			unlock, err := c.lockRegistration(context.Background(), "agent:user:alice@example.com:box:"+p)
+			if err != nil {
+				t.Errorf("%s: %s: %v", name, p, err)
+				return
+			}
+			defer unlock()
+			if err := step(c, p); err != nil {
+				t.Errorf("%s: %s: %v", name, p, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// TestSharedFilesKeepEveryWrite: programs saving at once, each under its own
+// registration lock, share config.json and credentials.json; no write is lost.
+// Programs named like the files take part: their locks must stay apart.
+func TestSharedFilesKeepEveryWrite(t *testing.T) {
+	dir := t.TempDir() + "/iap" // created 0700, which the file store insists on
+	ctx := context.Background()
+	store := FileStore{Dir: dir} // one directory for both: their locks are separate
+	programs := []string{"config", "credentials"}
+	for i := range 14 {
+		programs = append(programs, fmt.Sprintf("p%d", i))
+	}
+	account := func(p string) string { return "agent:user:alice@example.com:box:" + p }
+	exp := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	// Each step runs for every program at once, so the writers of one file meet.
+	for name, step := range map[string]func(*Client, string) error{
+		"save credential": func(_ *Client, p string) error { return store.Save(ctx, "gone-"+p, NewSecret("iapr_old")) },
+		"save state": func(_ *Client, p string) error {
+			return SaveState(dir, p, State{Issuer: testIssuer, Account: account(p)})
+		},
+		"save client ID": func(_ *Client, p string) error {
+			return UpdateStateFile(dir, func(f *StateFile) bool { f.TailscaleClientID = "Tclient1"; return p == "config" })
+		},
+	} {
+		eachProgram(t, dir, store, programs, name, step)
+	}
+	eachProgram(t, dir, store, programs, "rotate", func(c *Client, p string) error {
+		return c.saveRotated(ctx, account(p), tokenResponse{RefreshToken: "iapr_" + p, RegistrationExpiresAt: exp.Format(time.RFC3339)})
+	})
+	eachProgram(t, dir, store, programs, "delete", func(_ *Client, p string) error { return store.Delete(ctx, "gone-"+p) })
+
+	f, err := LoadStateFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.TailscaleClientID != "Tclient1" {
+		t.Error("the client ID was lost")
+	}
+	for _, p := range programs {
+		if st := f.Registrations[p]; st.Account != account(p) || !st.ExpiresAt.Equal(exp) {
+			t.Errorf("%s: state = %+v", p, st)
+		}
+		if got, err := store.Load(ctx, account(p)); err != nil || got.Reveal() != "iapr_"+p {
+			t.Errorf("%s: credential not stored: %v", p, err)
+		}
+		if ok, _ := store.Exists(ctx, "gone-"+p); ok {
+			t.Errorf("%s: deleted credential came back", p)
+		}
+	}
+}
+
+// TestFileStoreSaveOutlivesContext: a rotated credential is saved even when
+// its request's context ended while another process held the file.
+func TestFileStoreSaveOutlivesContext(t *testing.T) {
+	store := FileStore{Dir: t.TempDir() + "/state"}
+	unlock, err := store.lock(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	saved := make(chan error, 1)
+	go func() { saved <- store.Save(ctx, testAccount, NewSecret(testRefresh)) }()
+	select {
+	case err := <-saved:
+		t.Fatalf("Save did not wait for the lock: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	unlock()
+	if err := <-saved; err != nil {
+		t.Errorf("Save after the lock was free: %v", err)
+	}
+}
+
 // TestRotationCrashBeforeSave: the new credential is lost between the
 // issuer's answer and the store (here, the save fails; a crash is the same).
 // The token is not used, the old credential stays stored, and the next grant

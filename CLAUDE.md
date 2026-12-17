@@ -21,6 +21,7 @@ macOS and Linux only (`internal/cli` uses process groups, `TIOCSPGRP`, `flock`).
 - **`curlargs.go` is an allowlist.** Anything that prints headers, changes the destination host, disables TLS checks or reads headers from a file stays refused. `-q` stays the first curl argument (no `~/.curlrc`).
 - **Store fallback is never silent.** Only `login --headless` without `--store` falls back from an unreachable keyring to the file store, announced every time and recorded as `store_fallback`, not as the choice.
 - **Refresh rotation:** every refresh grant sends `rotate=1` under an exclusive `flock` on `<Dir>/locks/<program>.lock`, re-reads the credential from the store each time, and saves a rotated credential before using the access token. `TestRotationCrashBeforeSave` and friends in `iapclient/rotation_test.go` pin this.
+- **Shared files:** every change to `config.json` or `credentials.json` is a read-modify-write under that file's own lock (`UpdateStateFile`, `FileStore.lock`), taken after the registration's lock if both are held, never before it. Don't pair `LoadStateFile` with `SaveStateFile` to change one field.
 - The built-in default issuer is `https://access.iap.r167.dev` (`internal/cli/main.go`, `defaultIssuer`); a `config.json` without an issuer belongs to it only.
 
 ## Wire protocol (`expose/proto.go`)

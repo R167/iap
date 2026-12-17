@@ -1,6 +1,7 @@
 package iapclient
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -124,8 +125,46 @@ func LoadStateFile(dir string) (StateFile, error) {
 
 // SaveStateFile writes f to dir (0600 in a 0700 directory), atomically: a
 // temp file in dir, synced, then renamed over the old one, so a reader never
-// sees half a file.
+// sees half a file. It replaces the whole file: to change part of it, use
+// UpdateStateFile, which keeps what another process saves in between.
 func SaveStateFile(dir string, f StateFile) error {
+	unlock, err := lockStateFile(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return writeStateFile(dir, f)
+}
+
+// UpdateStateFile reads dir's state file, passes it to update, and writes it
+// back if update returns true, holding the file's lock throughout, so updates
+// from several processes (one per program, say) all survive. update must not
+// save state itself.
+func UpdateStateFile(dir string, update func(*StateFile) (save bool)) error {
+	unlock, err := lockStateFile(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	f, err := LoadStateFile(dir)
+	if err != nil || !update(&f) {
+		return err
+	}
+	return writeStateFile(dir, f)
+}
+
+// lockStateFile takes the lock on dir's state file, which all programs share.
+//
+// Lock order: a registration's lock (Client.lockRegistration) may be held when
+// taking this one or FileStore's, never the reverse, and these two are never
+// held together. Both live beside their file, not in locks/, where a program
+// of the same name would share them.
+func lockStateFile(dir string) (func(), error) {
+	return lockFile(context.Background(), StatePath(dir)+".lock")
+}
+
+// writeStateFile is SaveStateFile for a caller holding lockStateFile.
+func writeStateFile(dir string, f StateFile) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -170,17 +209,15 @@ func writeFileAtomic(path string, b []byte) error {
 // dir, if that registration is still account (a login in between replaced
 // it otherwise). The caller holds the registration's lock.
 func updateStateExpiry(dir, program, account string, exp time.Time) error {
-	f, err := LoadStateFile(dir)
-	if err != nil {
-		return err
-	}
-	st, ok := f.Registrations[program]
-	if !ok || st.Account != account || st.ExpiresAt.Equal(exp) {
-		return nil
-	}
-	st.ExpiresAt = exp
-	f.Registrations[program] = st
-	return SaveStateFile(dir, f)
+	return UpdateStateFile(dir, func(f *StateFile) bool {
+		st, ok := f.Registrations[program]
+		if !ok || st.Account != account || st.ExpiresAt.Equal(exp) {
+			return false
+		}
+		st.ExpiresAt = exp
+		f.Registrations[program] = st
+		return true
+	})
 }
 
 // LoadState reads program's registration from dir; none is an empty State.
@@ -191,13 +228,11 @@ func LoadState(dir, program string) (State, error) {
 
 // SaveState records s as program's registration in dir, keeping the others.
 func SaveState(dir, program string, s State) error {
-	f, err := LoadStateFile(dir)
-	if err != nil {
-		return err
-	}
-	if f.Registrations == nil {
-		f.Registrations = map[string]State{}
-	}
-	f.Registrations[program] = s
-	return SaveStateFile(dir, f)
+	return UpdateStateFile(dir, func(f *StateFile) bool {
+		if f.Registrations == nil {
+			f.Registrations = map[string]State{}
+		}
+		f.Registrations[program] = s
+		return true
+	})
 }

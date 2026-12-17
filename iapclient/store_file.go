@@ -122,7 +122,29 @@ func (f FileStore) write(m map[string]string) error {
 	return writeFileAtomic(f.path(), append(b, '\n'))
 }
 
-func (f FileStore) Save(_ context.Context, account string, cred Secret) error {
+// lock takes the lock on the file, which every account shares, for one
+// read-modify-write (order: see lockStateFile). Waiting for it does not end
+// with ctx: the caller may hold a credential that exists nowhere else, and the
+// holder only rewrites a small file (maxLockWait still bounds it).
+func (f FileStore) lock(ctx context.Context) (func(), error) {
+	if f.Dir == "" {
+		return nil, errors.New("file store: no directory")
+	}
+	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := checkPerm(f.Dir, true); err != nil {
+		return nil, err
+	}
+	return lockFile(context.WithoutCancel(ctx), f.path()+".lock")
+}
+
+func (f FileStore) Save(ctx context.Context, account string, cred Secret) error {
+	unlock, err := f.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := f.read()
 	if err != nil {
 		return err
@@ -151,7 +173,12 @@ func (f FileStore) Exists(_ context.Context, account string) (bool, error) {
 	return m[account] != "", nil
 }
 
-func (f FileStore) Delete(_ context.Context, account string) error {
+func (f FileStore) Delete(ctx context.Context, account string) error {
+	unlock, err := f.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	m, err := f.read()
 	if err != nil {
 		return err

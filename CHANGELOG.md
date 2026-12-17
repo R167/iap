@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `iapclient.UpdateStateFile` changes part of `config.json` under its lock.
+
 ### Fixed
 
 - A cached access token is no longer reused past its expiry after the machine
   was suspended (Linux): expiry is checked against wall-clock time.
 - `iap expose` started under `nohup` keeps running when the terminal closes; it
   used to exit with status 0.
+- Two programs saving at the same moment no longer lose one of the writes to
+  `config.json` or `credentials.json`.
 
 ## [0.1.2] - 2026-11-14
 

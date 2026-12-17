@@ -259,7 +259,7 @@ Paste this into your agent's instruction file (`CLAUDE.md`, `AGENTS.md` or simil
 
 Every refresh asks the issuer to rotate the refresh credential. Once the stored credential is a day old, the issuer answers with a new one and pushes the registration's expiry 30 days out, so a machine that keeps using its registration (a long-running `iap expose`, say) never needs a new login. The new credential is saved to the store before the access token is used; if the save fails, the old credential stays, and the issuer keeps accepting it until the new one is first presented.
 
-Processes that share a registration take turns: each refresh holds an exclusive lock on `<config dir>/iap/locks/<program>.lock` from reading the credential to saving its replacement, and re-reads the credential from the store every time. If the issuer ever sees a credential it already rotated away, it revokes the registration (`ErrRefreshReused`): two copies of the credential exist. Give each machine its own login rather than copying one.
+Processes that share a registration take turns: each refresh holds an exclusive lock on `<config dir>/iap/locks/<program>.lock` from reading the credential to saving its replacement, and re-reads the credential from the store every time. The files all programs share (`config.json`, and `credentials.json` in the file store) each have a lock of their own beside them, held only while one change is written. If the issuer ever sees a credential it already rotated away, it revokes the registration (`ErrRefreshReused`): two copies of the credential exist. Give each machine its own login rather than copying one.
 
 ## Troubleshooting
 

@@ -601,12 +601,10 @@ func tailscaleToken(ctx context.Context, s session, ts *iapclient.TokenSource, c
 		return iapclient.Secret{}, errors.New("--client-id <trust credential client ID> is required for " + tailscaleAPIHost + " (saved after the first use)")
 	}
 	if clientID != s.file.TailscaleClientID {
-		f, err := iapclient.LoadStateFile(s.dir)
-		if err != nil {
-			return iapclient.Secret{}, err
-		}
-		f.TailscaleClientID = clientID
-		if err := iapclient.SaveStateFile(s.dir, f); err != nil {
+		if err := iapclient.UpdateStateFile(s.dir, func(f *iapclient.StateFile) bool {
+			f.TailscaleClientID = clientID
+			return true
+		}); err != nil {
 			return iapclient.Secret{}, err
 		}
 	}

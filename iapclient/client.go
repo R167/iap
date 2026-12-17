@@ -30,7 +30,9 @@ type Config struct {
 	Program string
 	// HTTPClient talks to the issuer. Default: 30s timeout, no redirects.
 	HTTPClient *http.Client
-	// Now is the clock; default time.Now.
+	// Now is the clock. Default: wall-clock time (time.Now().Round(0)), so a
+	// cached token's age includes time the machine spent suspended; plain
+	// time.Now compares by the monotonic clock, which stops then on Linux.
 	Now func() time.Time
 	// LegacyIssuer is the issuer a saved state without an issuer field
 	// belongs to (written before the field existed: the tool's built-in
@@ -127,7 +129,7 @@ func New(cfg Config) (*Client, error) {
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	cfg.HTTPClient = &hc
 	if cfg.Now == nil {
-		cfg.Now = time.Now
+		cfg.Now = func() time.Time { return time.Now().Round(0) }
 	}
 	if cfg.Program == "" {
 		cfg.Program = "cli"

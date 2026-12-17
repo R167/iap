@@ -285,6 +285,30 @@ func TestTokenSourceCachesPerHost(t *testing.T) {
 	}
 }
 
+// The default clock carries no monotonic reading, which stops while a Linux
+// machine is suspended: an expiry compared by it would let an expired token be
+// reused after a resume. (== on time.Time includes the monotonic reading.)
+func TestDefaultClockIsWallTime(t *testing.T) {
+	f := &fakeIssuer{expiresIn: 900}
+	dir := t.TempDir()
+	loginState(t, dir)
+	c := rotatingClient(t, f, dir, &memStore{m: map[string]string{testAccount: testRefresh}})
+	if now := c.cfg.Now(); now != now.Round(0) {
+		t.Errorf("default Now has a monotonic reading: %v", now)
+	}
+	ts, err := c.TokenSource("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := ts.Token(context.Background(), "a.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Expiry.IsZero() || tok.Expiry != tok.Expiry.Round(0) {
+		t.Errorf("token expiry has a monotonic reading: %v", tok.Expiry)
+	}
+}
+
 func TestTokenErrorsCarryNoSecrets(t *testing.T) {
 	f := &fakeIssuer{expiresIn: 3600, forbidden: map[string]bool{"no.example.test": true}}
 	c, _, _ := loggedIn(t, f, State{})

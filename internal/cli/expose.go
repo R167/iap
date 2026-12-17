@@ -166,12 +166,12 @@ func runExpose(ctx context.Context, name string, command []string) error {
 	if err != nil {
 		return err
 	}
+	if err := s.requireRegistration(program); err != nil {
+		return err
+	}
 	c, err := s.client(program)
 	if err != nil {
 		return err
-	}
-	if c.State().Account == "" {
-		return fmt.Errorf("no %s registration: run `%s login --program %s`", program, cmdName(), program)
 	}
 	domain, err := exposeDomainFor(c)
 	if err != nil {

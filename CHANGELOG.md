@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to exit with status 0.
 - Two programs saving at the same moment no longer lose one of the writes to
   `config.json` or `credentials.json`.
+- `iap curl` for a program with no registration says so, and lists the programs
+  that have one, instead of refusing the URL's host. `iap expose` lists them
+  too.
 
 ## [0.1.2] - 2026-11-14
 

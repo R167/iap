@@ -496,3 +496,40 @@ func TestCurlTargetTailscaleFirst(t *testing.T) {
 		t.Errorf("other advertised host = %q, %v, %v", h, ts, err)
 	}
 }
+
+// Without a registration for the program, curl and expose say that, and which
+// programs have one, before judging the host or opening the store: the host may
+// be under a domain only a registration knows of.
+func TestMissingRegistrationComesFirst(t *testing.T) {
+	dir := isolate(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("PATH", t.TempDir()) // no secret-tool
+	exposePort = 5173
+	t.Cleanup(func() { exposePort = 0 })
+	run := map[string]func() error{
+		"curl": func() error {
+			return runCurl(context.Background(), curlFlags{program: "cli", session: "cli"}, "https://app.example.net/", nil)
+		},
+		"expose": func() error { return runExpose(context.Background(), "app", nil) },
+	}
+	for name, f := range run {
+		if err := f(); err == nil || !strings.HasPrefix(err.Error(), "no cli registration: run `") || strings.Contains(err.Error(), "registered (") {
+			t.Errorf("%s with no registration at all: %v", name, err)
+		}
+	}
+	for _, p := range []string{"nightly", "claude"} {
+		if err := iapclient.SaveState(dir, p, iapclient.State{Issuer: defaultIssuer, Account: "agent:user:alice@example.com:box:" + p,
+			AudienceSuffixes: []string{".example.net"}, Store: iapclient.StoreFile}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Logged out: an entry without an account is not a registration.
+	if err := iapclient.SaveState(dir, "old", iapclient.State{Issuer: defaultIssuer, Store: iapclient.StoreFile}); err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range run {
+		if err := f(); err == nil || !strings.HasPrefix(err.Error(), "no cli registration: run `") || !strings.Contains(err.Error(), "registered (claude, nightly)") {
+			t.Errorf("%s with other programs registered: %v", name, err)
+		}
+	}
+}

@@ -150,6 +150,33 @@ func loadSession() (session, error) {
 // state is program's saved registration (empty when there is none).
 func (s session) state(program string) iapclient.State { return s.file.Registrations[program] }
 
+// programs are the programs with a registration, sorted.
+func (s session) programs() []string {
+	var out []string
+	for p, st := range s.file.Registrations {
+		if st.Account != "" {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// requireRegistration says how to get a registration for program when there is
+// none, naming the programs that have one. Commands that need one check it
+// before anything that depends on it (the store, the domains the issuer
+// advertised), whose errors would point elsewhere.
+func (s session) requireRegistration(program string) error {
+	if s.state(program).Account != "" {
+		return nil
+	}
+	others := ""
+	if ps := s.programs(); len(ps) > 0 {
+		others = fmt.Sprintf(", or pass --program with one that is registered (%s)", strings.Join(ps, ", "))
+	}
+	return fmt.Errorf("no %s registration: run `%s login --program %s`%s", program, cmdName(), program, others)
+}
+
 // client builds the library client for program's registration: --issuer,
 // else the registration's issuer, else the default; --store, else the store
 // used at its login, else auto.
@@ -540,6 +567,9 @@ func runCurl(ctx context.Context, f curlFlags, rawURL string, args []string) err
 	if err != nil {
 		return err
 	}
+	if err := s.requireRegistration(f.program); err != nil {
+		return err
+	}
 	c, err := s.client(f.program)
 	if err != nil {
 		return err
@@ -554,9 +584,6 @@ func runCurl(ctx context.Context, f curlFlags, rawURL string, args []string) err
 	args, err = checkCurlArgs(args)
 	if err != nil {
 		return err
-	}
-	if c.State().Account == "" {
-		return fmt.Errorf("no %s registration: run `%s login --program %s`", f.program, cmdName(), f.program)
 	}
 	ts, err := c.TokenSource(f.session)
 	if err != nil {
@@ -689,17 +716,11 @@ func runStatus(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var programs []string
-	for p, st := range s.file.Registrations {
-		if st.Account != "" {
-			programs = append(programs, p)
-		}
-	}
+	programs := s.programs()
 	if len(programs) == 0 {
 		fmt.Fprintf(out, "not logged in (%s login)\n", cmdName())
 		return nil
 	}
-	slices.Sort(programs)
 	for i, p := range programs {
 		if i > 0 {
 			fmt.Fprintln(out)

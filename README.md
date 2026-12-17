@@ -266,6 +266,7 @@ Processes that share a registration take turns: each refresh holds an exclusive 
 | Message | Meaning | Fix |
 |---|---|---|
 | `not logged in` | No registration saved on this computer. | `iap login` |
+| `no cli registration: ...` | This program has no login here, though another may (the message lists those). | `iap login --program cli`, or pass `--program` with one that is listed. |
 | `invalid_grant: the registration was revoked or expired` | The refresh credential no longer works. A registration expires after 30 days without use and can be revoked. If the message says a rotated-away credential was presented again, the issuer revoked it because a second copy of the credential was in use. | `iap login` again |
 | `status: expired` in `iap status` | Same, seen from the saved expiry date. | `iap login` |
 | `... may not reach app.example.com: grant it (or agent:user:...:*) on https://access.example.com/` | You are registered, but nothing grants this agent access to that host. | Ask the issuer's admin to grant the pattern shown (all sessions of this machine and program) on that host. Your own account also needs access to the host. |

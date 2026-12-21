@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-21
+
 ### Added
 
 - `iapclient.ForbiddenError.AllowURL`: the page where you can allow the agent on
@@ -77,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release binaries for Linux and macOS (amd64, arm64) with `SHA256SUMS` and
   signed build-provenance attestations.
 
-[unreleased]: https://github.com/R167/iap/compare/v0.1.3...HEAD
+[unreleased]: https://github.com/R167/iap/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/R167/iap/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/R167/iap/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/R167/iap/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/R167/iap/compare/v0.1.0...v0.1.1

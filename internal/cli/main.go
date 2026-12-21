@@ -324,7 +324,7 @@ func runLogin(ctx context.Context, out io.Writer) error {
 	if len(reg.AudienceSuffixes) > 0 {
 		fmt.Fprintf(out, "The issuer also mints for hosts under: %s\n", trimDots(reg.AudienceSuffixes))
 	}
-	fmt.Fprintf(out, "Hosts still need a grant for %s:* on %s/.\n", reg.Account, reg.Issuer)
+	fmt.Fprintf(out, "See or change the sites it can use: %s/agents\n", reg.Issuer)
 	return nil
 }
 

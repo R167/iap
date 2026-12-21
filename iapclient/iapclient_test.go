@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -91,6 +92,7 @@ type fakeIssuer struct {
 	mu        sync.Mutex
 	mints     map[string]int
 	forbidden map[string]bool
+	refusal   map[string]string // further fields of the 403
 	suffixes  []string
 	expiresIn int
 	invalid   bool
@@ -130,7 +132,9 @@ func (f *fakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(host, "/") {
 				key = "audience" // a federated audience entry, as iap-authz names it
 			}
-			_ = json.MarshalWrite(w, map[string]string{"error": "forbidden", "principal": p, key: host})
+			body := map[string]string{"error": "forbidden", "principal": p, key: host}
+			maps.Copy(body, f.refusal)
+			_ = json.MarshalWrite(w, body)
 			return
 		}
 		if f.mints == nil {
@@ -306,6 +310,52 @@ func TestDefaultClockIsWallTime(t *testing.T) {
 	}
 	if tok.Expiry.IsZero() || tok.Expiry != tok.Expiry.Round(0) {
 		t.Errorf("token expiry has a monotonic reading: %v", tok.Expiry)
+	}
+}
+
+// Only the owner's choice is missing: the error names the page to make it on,
+// if that is an https page on the issuer's own host. Otherwise, and for every
+// other refusal, it says what it always did.
+func TestForbiddenOwnerChoice(t *testing.T) {
+	const page = testIssuer + "/agents/7/sites"
+	usual := (&ForbiddenError{Principal: testAccount + ":s", Host: "no.example.test", Issuer: testIssuer}).Error()
+	for _, tt := range []struct {
+		name, reason, page string
+		ok                 bool
+	}{
+		{"owner's choice", "owner_choice", page, true},
+		{"no reason", "", page, false},
+		{"another reason", "expired", page, false},
+		{"no page", "owner_choice", "", false},
+		{"http", "owner_choice", "http://access.example.test/agents/7/sites", false},
+		{"another host", "owner_choice", "https://access.example.net/agents/7/sites", false},
+		{"a host under the issuer's", "owner_choice", "https://x.access.example.test/", false},
+		{"the issuer's as a prefix", "owner_choice", "https://access.example.test.example.net/", false},
+		{"the issuer's as a user", "owner_choice", "https://access.example.test@example.net/", false},
+		{"a user", "owner_choice", "https://you@access.example.test/", false},
+		{"a port", "owner_choice", "https://access.example.test:8443/", false},
+		{"no scheme", "owner_choice", "//access.example.test/agents/7/sites", false},
+		{"a line break", "owner_choice", page + "\nx", false},
+		{"not ASCII", "owner_choice", page + "\u202e", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeIssuer{expiresIn: 3600, forbidden: map[string]bool{"no.example.test": true},
+				refusal: map[string]string{"reason": tt.reason, "allow_url": tt.page}}
+			c, _, _ := loggedIn(t, f, State{})
+			ts, _ := c.TokenSource("s")
+			_, err := ts.Token(context.Background(), "no.example.test")
+			var fe *ForbiddenError
+			if !errors.As(err, &fe) {
+				t.Fatalf("forbidden = %v", err)
+			}
+			want, wantPage := usual, ""
+			if tt.ok {
+				want, wantPage = "you haven't allowed "+testAccount+":* on no.example.test yet. Allow it here, then try again: "+page, page
+			}
+			if err.Error() != want || fe.AllowURL != wantPage {
+				t.Errorf("AllowURL %q, error:\n%s\nwant:\n%s", fe.AllowURL, err, want)
+			}
+		})
 	}
 }
 

@@ -81,13 +81,34 @@ func (e *HostNotAllowedError) Error() string {
 // audience (Audience set, Host empty), the issuer's policy entry for that
 // audience does not list the agent, or its owner may not reach the entry's
 // host.
-type ForbiddenError struct{ Principal, Host, Audience, Issuer string }
+//
+// With AllowURL set, no admin is needed: all that is missing is that the
+// agent's owner allows it on Host, and AllowURL is the page to do that on. It
+// is always an https page on the issuer's own host.
+type ForbiddenError struct{ Principal, Host, Audience, Issuer, AllowURL string }
 
 func (e *ForbiddenError) Error() string {
 	if e.Audience != "" {
 		return fmt.Sprintf("%s may not get a token for audience %s: the issuer's entry for it must list %s, and its owner must reach that host", e.Principal, e.Audience, PatternOf(e.Principal))
 	}
+	if e.AllowURL != "" {
+		return fmt.Sprintf("you haven't allowed %s on %s yet. Allow it here, then try again: %s", PatternOf(e.Principal), e.Host, e.AllowURL)
+	}
 	return fmt.Sprintf("%s may not reach %s: grant it (or %s) on %s/", e.Principal, e.Host, PatternOf(e.Principal), e.Issuer)
+}
+
+// ownerPage returns raw when a person can be sent there to allow their agent: an
+// https page on exactly the issuer's host, in printable ASCII. Else "". issuer
+// must have passed ParseIssuer.
+func ownerPage(issuer, raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host != strings.TrimPrefix(issuer, "https://") {
+		return ""
+	}
+	if strings.ContainsFunc(raw, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return ""
+	}
+	return raw
 }
 
 // PatternOf maps agent:user:<e>:<m>:<p>:<s> to its registration pattern
@@ -253,6 +274,9 @@ type tokenResponse struct {
 	Error                 string `json:"error"`
 	Reason                string `json:"reason"`
 	Description           string `json:"error_description"`
+	// AllowURL: with Reason "owner_choice", the page where the agent's owner
+	// can allow it on the host. Only ownerPage's answer is used.
+	AllowURL string `json:"allow_url"`
 }
 
 // tokenRequest posts a form to the token endpoint. Errors carry the issuer's
@@ -289,8 +313,11 @@ func (c *Client) tokenRequest(ctx context.Context, form url.Values) (tokenRespon
 		}
 		switch {
 		case tr.Error == "forbidden":
-			return tokenResponse{RefreshToken: tr.RefreshToken, RegistrationExpiresAt: tr.RegistrationExpiresAt},
-				&ForbiddenError{Principal: tr.Principal, Host: tr.Host, Audience: tr.Audience, Issuer: c.cfg.Issuer}
+			fe := &ForbiddenError{Principal: tr.Principal, Host: tr.Host, Audience: tr.Audience, Issuer: c.cfg.Issuer}
+			if tr.Reason == "owner_choice" && tr.Audience == "" {
+				fe.AllowURL = ownerPage(c.cfg.Issuer, tr.AllowURL)
+			}
+			return tokenResponse{RefreshToken: tr.RefreshToken, RegistrationExpiresAt: tr.RegistrationExpiresAt}, fe
 		case tr.Error == "invalid_grant" && tr.Reason == "reused":
 			return tokenResponse{}, ErrRefreshReused
 		case tr.Error == "invalid_grant":

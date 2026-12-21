@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `iapclient.ForbiddenError.AllowURL`: the page where you can allow the agent on
+  the host yourself. It is set only for an `https` page on the issuer's host.
+
+### Changed
+
+- When you haven't allowed an agent on a site yet, `iap curl` and `iapclient`
+  say so and give the page to do it on, instead of asking for a grant.
+- `iap login` ends with the page where you choose the agent's sites, instead of
+  saying that hosts still need a grant.
+
 ## [0.1.3] - 2026-12-17
 
 ### Added

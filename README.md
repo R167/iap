@@ -21,13 +21,13 @@ Three parties are involved:
 
 | Party | What it is | Example |
 |---|---|---|
-| **Issuer** | The service that registers your computer and hands out tokens. It also hosts the admin page where access is granted and revoked. | `https://access.example.com` |
+| **Issuer** | The service that registers your computer and hands out tokens. It also hosts the pages where you choose the sites your agents can use, and where an admin grants and revokes access. | `https://access.example.com` |
 | **Protected host** | A website or API behind the proxy. The proxy checks every request's token before the request reaches it. | `https://app.example.com` |
 | **You** | A person with an account at the issuer, plus a program or agent acting for you. | `agent:user:you@example.com:laptop:claude:<session>` |
 
 **Registration (once per computer and program; it lasts while it is used, and expires after 30 days without use).** `iap login` opens the issuer's consent page in your browser. You sign in there as yourself and click Register. The issuer then gives `iap` a **refresh credential**, a long random string beginning `iapr_`. It identifies this registration: you, this machine name, this program name. `iap` stores it in your operating system's keyring and nowhere else. On a machine with no browser, `iap login --headless` prints the consent URL for you to open on any other device, and you paste a one-time code from the page back into the terminal instead.
 
-**Per request.** `iap` sends the refresh credential to the issuer and asks for an **access token** for one host and one session. For a host in the issuer's own domain, it answers only if a grant there covers this agent. For a host in another domain the issuer serves, it answers for any active registration, and that domain decides each request. The token:
+**Per request.** `iap` sends the refresh credential to the issuer and asks for an **access token** for one host and one session. For a host in the issuer's own domain, it answers only if this agent has access to that host (see below). For a host in another domain the issuer serves, it answers for any active registration, and that domain decides each request. The token:
 
 - works for that one host name only, and is refused anywhere else;
 - expires after at most 1 hour;
@@ -36,7 +36,7 @@ Three parties are involved:
 
 Anyone who can sign in to the issuer may register their own agents: the registration takes the email you are signed in with, and nobody can register an agent for someone else.
 
-**Access comes from grants.** A registration reaches a host only where a grant covers it; someone with admin rights at the issuer grants that per host (a grant that already covers your pattern applies at once). An agent also never gets more access than its owner has: if your own access to a host is removed, your agents lose it at once.
+**Access comes from you or from an admin.** You choose the sites your agent can use when you register it, and can change that later on the issuer's page, under "Your agents". The page offers the sites that allow agents and that you can use yourself. For any other host, someone with admin rights at the issuer has to grant it (a grant that already covers your pattern applies at once). An agent also never gets more access than its owner has: if your own access to a host is removed, your agents lose it at once.
 
 **Revoking.** The issuer's page lists your own registrations ("Your agents"; an admin sees everyone's under Agents). Revoking one there stops all of its tokens for the issuer's own hosts within a second; a token already minted for another domain keeps working there until it expires (at most 15 minutes). `iap logout` deletes only the local copy of the refresh credential.
 
@@ -189,13 +189,13 @@ The package depends only on the Go standard library. A complete example that com
 store, _ := iapclient.OpenStore(iapclient.StoreAuto)          // or StoreFile, chosen explicitly
 c, _ := iapclient.New(iapclient.Config{Issuer: "https://access.example.com", Store: store})
 hc, _ := c.HTTPClient("my-session")                          // fails when not logged in
-resp, err := hc.Get("https://app.example.com/api/status")    // *iapclient.ForbiddenError without a grant
+resp, err := hc.Get("https://app.example.com/api/status")    // *iapclient.ForbiddenError without access
 ```
 
 - `Client.Login` runs the browser registration. `LoginOptions.OpenBrowser` set to `nil` prints the URL instead of opening a browser, and `Port` fixes the callback port. `Headless: true` runs the paste-a-code login instead; `ReadCode` supplies the pasted line (default `NoEchoStdin`: one line of stdin, with echo off via `stty` on a terminal, restored however `Login` returns; restoring on Ctrl-C is the caller's job). `RequestCheck(challenge)` is the mix-up check the page shows. `CheckStore` saves, finds and deletes a throwaway item; `Login` runs it before anything is approved, and returns `*CredentialLostError` if the real save still fails afterwards. `StoreFallback` records that the store was a fallback, not a choice (`State.StoreFallback`). `Config.LegacyIssuer` names the issuer a state file without an issuer belongs to; empty means none. Transient token-endpoint failures during the code exchange are retried.
 - `Client.TokenSource(session).Token(ctx, host)` returns a `Token`. Its `Value` is a `Secret`, which prints as `<redacted>` with every `fmt` verb and in `slog`, and refuses JSON marshalling. `Secret.Reveal()` is the only way to the raw value.
 - `Transport` is an `http.RoundTripper`. It adds the header only to `https` requests whose host is allowed, mints a token for exactly that host, removes any `Proxy-Authorization` the caller set, and adds nothing when a redirect leads to a different host. Requests to other hosts pass through without the header.
-- Errors: `ErrNotLoggedIn`, `ErrInvalidGrant` (registration revoked or expired), `*ForbiddenError` (no grant; names the principal and host), `*HostNotAllowedError`, `*IssuerMismatchError` (the saved registration belongs to another issuer, so its credential is not sent), `ErrNoKeyring`, `ErrSecretServiceUnavailable`.
+- Errors: `ErrNotLoggedIn`, `ErrInvalidGrant` (registration revoked or expired), `*ForbiddenError` (no access; names the principal and host, and in `AllowURL` the page where you can allow the agent yourself, if that is all that's missing), `*HostNotAllowedError`, `*IssuerMismatchError` (the saved registration belongs to another issuer, so its credential is not sent), `ErrNoKeyring`, `ErrSecretServiceUnavailable`.
 
 ## Verifying the caller in a service behind the proxy
 
@@ -237,6 +237,8 @@ Paste this into your agent's instruction file (`CLAUDE.md`, `AGENTS.md` or simil
   stop and ask the human to run `iap login` (on a machine without a browser,
   `iap login --headless` in their own terminal there). You cannot do it; it needs
   them in a browser. Never ask them to paste the login code to you.
+- "you haven't allowed <agent> on <host> yet": stop and give the human the link in
+  the message. They can allow you there; then try again.
 - "<principal> may not reach <host>" (HTTP 403 from the issuer): this agent has
   no grant for that host. Stop and ask the human to request access for the
   principal or pattern named in the message. Do not retry with other sessions or
@@ -269,6 +271,7 @@ Processes that share a registration take turns: each refresh holds an exclusive 
 | `no cli registration: ...` | This program has no login here, though another may (the message lists those). | `iap login --program cli`, or pass `--program` with one that is listed. |
 | `invalid_grant: the registration was revoked or expired` | The refresh credential no longer works. A registration expires after 30 days without use and can be revoked. If the message says a rotated-away credential was presented again, the issuer revoked it because a second copy of the credential was in use. | `iap login` again |
 | `status: expired` in `iap status` | Same, seen from the saved expiry date. | `iap login` |
+| `you haven't allowed agent:user:...:* on app.example.com yet. Allow it here, then try again: https://access.example.com/agents/...` | The site allows agents, but you haven't chosen it for this one. | Open the link, choose the site and save. Then run the command again. |
 | `... may not reach app.example.com: grant it (or agent:user:...:*) on https://access.example.com/` | You are registered, but nothing grants this agent access to that host. | Ask the issuer's admin to grant the pattern shown (all sessions of this machine and program) on that host. Your own account also needs access to the host. |
 | `"https://x.other.com/": the host must be under example.com` | That host is not under a domain this issuer mints tokens for. | Use the right issuer (`--issuer`), or ask whether the issuer should serve that domain. |
 | `the saved registration belongs to https://A, not https://B` | `--issuer` names a different issuer than the one you logged in to. The credential is not sent to B. | Drop `--issuer`, or `iap --issuer https://B login`. |

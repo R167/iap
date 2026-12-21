@@ -32,7 +32,7 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	resp, err := hc.Do(req) // a *iapclient.ForbiddenError when no grant covers you
+	resp, err := hc.Do(req) // a *iapclient.ForbiddenError when you have no access
 	if err != nil {
 		log.Fatal(err)
 	}

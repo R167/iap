@@ -199,7 +199,7 @@ resp, err := hc.Get("https://app.example.com/api/status")    // *iapclient.Forbi
 
 ## Verifying the caller in a service behind the proxy
 
-The proxy adds `X-IAP-Identity` to every request it allows: an EdDSA JWT whose `sub` is the caller (`user:<email>`, `sa:<namespace>/<name>`, `agent:user:<email>:<machine>:<program>:<session>` or `agent:k8s:<cluster>:<workload>`), with `aud` set to `https://<host>` and a five-minute lifetime. A service that wants to know who is calling verifies it:
+The proxy adds `X-IAP-Identity` to every request it allows: an EdDSA JWT whose `sub` is the caller (`user:<email>`, `sa:<namespace>/<name>`, `agent:user:<email>:<machine>:<program>:<session>` or `agent:k8s:<cluster>:<workload>`, where the workload is a name or `<namespace>/<account>`), with `aud` set to `https://<host>` and a five-minute lifetime. A service that wants to know who is calling verifies it:
 
 ```go
 import "github.com/R167/iap/identity"

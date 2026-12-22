@@ -13,7 +13,7 @@ const (
 	KindAgent = "agent"
 
 	AgentUser = "user" // agent:user:<email>:<machine>:<program>:<session>, owned by user:<email>
-	AgentK8s  = "k8s"  // agent:k8s:<cluster>:<workload>, no owner
+	AgentK8s  = "k8s"  // agent:k8s:<cluster>:<workload>, no owner; the workload is a name or <namespace>/<account>
 )
 
 // Identity is a verified caller.
@@ -40,6 +40,16 @@ func validEmail(e string) bool {
 }
 
 func validDNSLabel(s string) bool { return len(s) <= 63 && dnsLabelRE.MatchString(s) }
+
+// validWorkload accepts the two forms of a Kubernetes workload: a name the
+// issuer registered, or the <namespace>/<account> of its ServiceAccount.
+func validWorkload(s string) bool {
+	ns, account, ok := strings.Cut(s, "/")
+	if !ok {
+		return validDNSLabel(s)
+	}
+	return validDNSLabel(ns) && validDNSSubdomain(account)
+}
 
 func validDNSSubdomain(s string) bool {
 	if s == "" || len(s) > 253 {
@@ -92,8 +102,8 @@ func ParsePrincipal(s string) (Identity, error) {
 			}
 			id.Owner = KindUser + ":" + segs[1]
 		case AgentK8s:
-			if len(segs) != 3 || !validDNSLabel(segs[1]) || !validDNSLabel(segs[2]) {
-				return Identity{}, fmt.Errorf("principal %q: want agent:k8s:<cluster>:<workload>", s)
+			if len(segs) != 3 || !validDNSLabel(segs[1]) || !validWorkload(segs[2]) {
+				return Identity{}, fmt.Errorf("principal %q: want agent:k8s:<cluster>:<name> or agent:k8s:<cluster>:<namespace>/<account>", s)
 			}
 		default:
 			return Identity{}, fmt.Errorf("principal %q: agent type %q is not a caller", s, id.AgentType)

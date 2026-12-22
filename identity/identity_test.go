@@ -249,12 +249,14 @@ func TestStaticJWKS(t *testing.T) {
 }
 
 func TestParsePrincipal(t *testing.T) {
-	for _, s := range []string{"user:alice@example.com", "sa:ns/name.with.dots", "agent:user:alice@example.com:m:p:s", "agent:k8s:prod:assistant"} {
+	for _, s := range []string{"user:alice@example.com", "sa:ns/name.with.dots", "agent:user:alice@example.com:m:p:s", "agent:k8s:prod:assistant", "agent:k8s:prod:ns/name", "agent:k8s:prod:ns/name.with.dots"} {
 		if _, err := ParsePrincipal(s); err != nil {
 			t.Errorf("%s: %v", s, err)
 		}
 	}
-	for _, s := range []string{"", "user", "user:", ":x", "User:alice@example.com", "user:a b@example.com", "sa:ns/", "sa:/name", "agent:k8s:prod", "agent:test:x"} {
+	for _, s := range []string{"", "user", "user:", ":x", "User:alice@example.com", "user:a b@example.com", "sa:ns/", "sa:/name", "agent:k8s:prod", "agent:test:x",
+		"agent:k8s:prod:/", "agent:k8s:prod:ns/", "agent:k8s:prod:/name", "agent:k8s:prod:ns/name/more", "agent:k8s:prod:ns/*", "agent:k8s:prod:*/name",
+		"agent:k8s:prod:ns.dots/name", "agent:k8s:prod:ns/name:x", "agent:k8s:pr/od:name", "agent:k8s:prod:NS/name", "agent:k8s:prod:ns/na me"} {
 		if id, err := ParsePrincipal(s); err == nil {
 			t.Errorf("%q: accepted as %+v", s, id)
 		}

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `identity.ParsePrincipal` and `Verifier` accept
+  `agent:k8s:<cluster>:<namespace>/<account>`, a Kubernetes workload named by
+  its ServiceAccount, beside `agent:k8s:<cluster>:<name>`.
+
 ## [0.1.4] - 2026-12-21
 
 ### Added

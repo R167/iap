@@ -550,7 +550,7 @@ func TestLoginHeadlessPrintsForwardingHint(t *testing.T) {
 
 func TestCallbackHandler(t *testing.T) {
 	out := make(chan callbackResult, 1)
-	h := callbackHandler("the-state", out)
+	h := callbackHandler("https://access.example.com", "the-state", out)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/callback?code=c&state=other", nil))
 	if w.Code != http.StatusBadRequest || len(out) != 0 {
@@ -564,6 +564,18 @@ func TestCallbackHandler(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/callback?error=access_denied&state=the-state", nil))
 	if res := <-out; res.err == nil {
 		t.Fatal("cancel not reported")
+	}
+	for done, want := range map[string]string{
+		"https://access.example.com/done?cancelled=1": "https://access.example.com/done?cancelled=1",
+		"https://other.example.com/done":              "", // not the issuer's
+		"http://access.example.com/done":              "",
+		"javascript:alert(1)":                         "",
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/callback?code=c&state=the-state&done="+url.QueryEscape(done), nil))
+		if res := <-out; res.code != "c" || w.Header().Get("Location") != want {
+			t.Errorf("done=%s: sent to %q with %+v", done, w.Header().Get("Location"), res)
+		}
 	}
 }
 

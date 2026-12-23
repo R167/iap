@@ -97,8 +97,8 @@ func (e *ForbiddenError) Error() string {
 	return fmt.Sprintf("%s may not reach %s: grant it (or %s) on %s/", e.Principal, e.Host, PatternOf(e.Principal), e.Issuer)
 }
 
-// ownerPage returns raw when a person can be sent there to allow their agent: an
-// https page on exactly the issuer's host, in printable ASCII. Else "". issuer
+// ownerPage returns raw when a person can be sent there, as to allow their agent
+// or after a login: an https page on exactly the issuer's host, in printable ASCII. Else "". issuer
 // must have passed ParseIssuer.
 func ownerPage(issuer, raw string) string {
 	u, err := url.Parse(raw)

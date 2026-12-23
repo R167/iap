@@ -344,7 +344,7 @@ func (c *Client) loopbackCode(ctx context.Context, q url.Values, opts LoginOptio
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	codes := make(chan callbackResult, 1)
-	srv := &http.Server{Handler: callbackHandler(state, codes), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: callbackHandler(c.cfg.Issuer, state, codes), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 
@@ -500,8 +500,9 @@ type callbackResult struct {
 	err  error
 }
 
-// callbackHandler receives the one-time code on /callback, checking state.
-func callbackHandler(state string, out chan<- callbackResult) http.Handler {
+// callbackHandler receives the one-time code on /callback, checking state. The
+// browser goes on to the page in done if that is one of the issuer's.
+func callbackHandler(issuer, state string, out chan<- callbackResult) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -515,9 +516,19 @@ func callbackHandler(state string, out chan<- callbackResult) http.Handler {
 		} else if res.code == "" {
 			res = callbackResult{err: errors.New("callback without a code")}
 		}
-		select {
-		case out <- res:
-		default: // a second callback: the first one decides
+		// Last, as the server closes once the result is out.
+		defer func() {
+			_ = http.NewResponseController(w).Flush()
+			select {
+			case out <- res:
+			default: // a second callback: the first one decides
+			}
+		}()
+		if done := ownerPage(issuer, q.Get("done")); done != "" {
+			// This address has the code in it: it stays out of the next request.
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			http.Redirect(w, r, done, http.StatusSeeOther)
+			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if res.err != nil {

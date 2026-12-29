@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-28
+
+### Changed
+
+- `iap expose` moves to the new instance of the tunnel service when the old one announces that it stops, and requests in flight finish on the old connection instead of being cut. Needs a service that supports it (query parameter `handover=1`); with an older one nothing changes.
+
 ## [0.1.6] - 2026-12-23
 
 ### Changed
@@ -94,7 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release binaries for Linux and macOS (amd64, arm64) with `SHA256SUMS` and
   signed build-provenance attestations.
 
-[unreleased]: https://github.com/R167/iap/compare/v0.1.6...HEAD
+[unreleased]: https://github.com/R167/iap/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/R167/iap/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/R167/iap/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/R167/iap/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/R167/iap/compare/v0.1.3...v0.1.4

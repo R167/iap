@@ -16,7 +16,7 @@ import (
 //     service X-IAP-Identity) and InstanceHeader. Query: QueryName,
 //     optional QueryReserve (whole seconds), QueryTake=1 and QueryPublic=1
 //     (claim <name>.<public domain>, served without the IAP, instead of
-//     <name>.<domain>).
+//     <name>.<domain>) and QueryHandover=1.
 //  2. A refusal is a plain HTTP response with a JSON Refusal body. Anything
 //     else non-101 (the IAP's 401/403, a 5xx) is not the service speaking.
 //  3. After the upgrade, binary WebSocket messages carry a yamux session:
@@ -26,12 +26,18 @@ import (
 //  4. Every later stream is one connection to the CLI's local port: the
 //     service writes an HTTP/1.1 request on it (keep-alive and Upgrade
 //     included) and the CLI pipes the bytes both ways to 127.0.0.1:<port>.
+//  5. A service that stops writes Closing with ReasonShutdown. To a client
+//     that sent QueryHandover=1 it may then leave the session open for a
+//     while: the client connects again at once, to the service's successor,
+//     and the old session ends when its last request has. For any other
+//     client it ends the session right after the message.
 const (
 	ConnectPath    = "/v1/connect"
 	QueryName      = "name"
 	QueryReserve   = "reserve"
 	QueryTake      = "take"
 	QueryPublic    = "public"
+	QueryHandover  = "handover"
 	InstanceHeader = "X-IAP-Tunnel-Instance"
 
 	// MaxReserve is the longest reservation: 30 days after the last

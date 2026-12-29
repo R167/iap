@@ -274,6 +274,13 @@ func (c *client) run(ctx context.Context) error {
 				return nil
 			}
 			c.logf("%s; reconnecting", reason)
+		case <-cur.handover:
+			// The service is stopping and its successor is up. The old
+			// session finishes what it is serving.
+			timer.Stop()
+			cur.handover = nil // once; a failed dial below retries on the timer
+			cur.refreshAt = c.o.Now()
+			c.logf("the service is restarting; moving to the new one")
 		case <-timer.C:
 			// Make before break: the service moves the name to the new
 			// connection and lets the old one finish what it is serving, until
@@ -318,6 +325,9 @@ type session struct {
 	connectedAt time.Time
 	refreshAt   time.Time
 	done        <-chan struct{}
+	// handover closes when the service announces that it stops. Run's loop
+	// sets it to nil once it has acted on it.
+	handover <-chan struct{}
 
 	mu     sync.Mutex
 	reason string
@@ -351,7 +361,7 @@ func (c *client) dial(ctx context.Context, take bool) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{QueryName: {c.o.Name}}
+	q := url.Values{QueryName: {c.o.Name}, QueryHandover: {"1"}}
 	if c.o.Reserve > 0 {
 		q.Set(QueryReserve, strconv.Itoa(int(c.o.Reserve/time.Second)))
 	}
@@ -409,8 +419,8 @@ func (c *client) dial(ctx context.Context, take bool) (*session, error) {
 		return nil, fmt.Errorf("control stream: unexpected %q", first.Type)
 	}
 
-	done := make(chan struct{})
-	s := &session{ys: ys, ready: first, connectedAt: connectedAt, done: done}
+	done, handover := make(chan struct{}), make(chan struct{})
+	s := &session{ys: ys, ready: first, connectedAt: connectedAt, done: done, handover: handover}
 	limit := connectedAt.Add(time.Duration(first.MaxAgeSeconds) * time.Second)
 	if first.MaxAgeSeconds <= 0 || (!tok.Expiry.IsZero() && tok.Expiry.Before(limit)) {
 		limit = tok.Expiry
@@ -435,6 +445,7 @@ func (c *client) dial(ctx context.Context, take bool) (*session, error) {
 	}()
 	go func() {
 		defer ended.Done()
+		announce := sync.OnceFunc(func() { close(handover) })
 		for {
 			var m Control
 			if err := readControl(br, &m); err != nil {
@@ -444,6 +455,9 @@ func (c *client) dial(ctx context.Context, take bool) (*session, error) {
 				s.mu.Lock()
 				s.reason, s.by = m.Reason, m.By
 				s.mu.Unlock()
+				if m.Reason == ReasonShutdown {
+					announce()
+				}
 			}
 		}
 	}()
